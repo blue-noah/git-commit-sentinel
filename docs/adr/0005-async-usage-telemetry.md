@@ -30,9 +30,13 @@ block (or error) when the workstation is offline.
   ```json
   {
     "schema_version": 1,
+    "event_id": "019a2b3c-4d5e-7f60-8a1b-2c3d4e5f6a7b",
     "ts": "2026-09-11T10:00:00Z",
-    "actor": { "user": "dgallist", "host": "macbook-01" },
-    "repo": { "hash": "a1b2c3d4e5f6" },
+    "actor": {
+      "email": "jane.doe@example.com",
+      "installation_id": "01992f10-0a1b-7c2d-9e3f-405162738495"
+    },
+    "repo": { "kind": "remote", "host": "bitbucket.example.com", "path": "proj/repo" },
     "result": {
       "outcome": "rejected",
       "findings": [
@@ -41,9 +45,42 @@ block (or error) when the workstation is offline.
       ]
     },
     "tool": { "name": "git-commit-sentinel", "version": "0.3.0" },
-    "environment": { "git_version": "2.43.0" }
+    "environment": { "git_version": "2.43.0", "os": "darwin", "arch": "arm64" }
   }
   ```
+- **Idempotency key**: `event_id` is a lowercase UUIDv7
+  (`uuid.NewV7()`, stdlib since Go 1.27), generated once when the event
+  is appended to the queue and resent verbatim on every retry. Failed
+  batches are re-queued mixed with new events, so a per-batch key would
+  not work, and a content hash would merge two legitimate events in the
+  same second. The receiving side deduplicates on it.
+- **Who — the git author, not the OS user**: `actor.email` comes from
+  `git var GIT_AUTHOR_IDENT`, the identity git will actually record for
+  this commit (it honors `GIT_AUTHOR_EMAIL` and per-repo config), so it
+  matches `git log`. One extra `git` process, ~7 ms. The email is
+  personal data: the receiving side decides whether to store it, hash it
+  or drop it.
+- **Where — an installation id, not the hostname**: hostnames are
+  neither stable (macOS derives one from the network when `HostName` is
+  unset) nor unique (`MacBook-Pro`), and often contain the owner's name.
+  `actor.installation_id` is a random UUIDv7 created on the first queued
+  event and stored as `installation-id` next to the queue (location
+  below); `uninstall` removes it, so a reinstall counts as a new
+  installation. OS-provided machine ids are avoided: platform-specific
+  and permanent hardware identifiers. `environment.os` and
+  `environment.arch` (`runtime.GOOS`/`GOARCH`) complete the picture at
+  no cost.
+- **Which repo — in clear, normalized**: a hash of the remote URL
+  protected nothing from the org running the receiver, which knows every
+  URL, and made reports unreadable. The hook sends `repo.kind`:
+  - `remote`: with `repo.host` and `repo.path`, lowercase, credentials
+    (`user:token@`) and port stripped, no `.git` suffix, Bitbucket's
+    `/scm/` prefix removed, so SSH and HTTPS remotes of the same repo
+    are identical;
+  - `personal`: origin in a personal namespace (Bitbucket `~user/...`),
+    no host or path, since the path contains a username;
+  - `local`: no origin, no host or path (the absolute path would contain
+    the OS username).
 - **Local queue, no network in the hook's critical path**: the hook
   appends one JSON line to a local queue file (location below) — a
   local disk write, sub-millisecond, works offline.
@@ -91,7 +128,8 @@ block (or error) when the workstation is offline.
 - **Queue location is `$XDG_CONFIG_HOME/git-commit-sentinel/telemetry/`**
   (falling back to `~/.config`, the same resolution as the default
   hooks directory in [ADR 0002](0002-global-hook-via-core-hookspath.md)),
-  holding `telemetry-queue.ndjson` and any `.sending` claims. A sibling
+  holding `telemetry-queue.ndjson`, any `.sending` claims and
+  `installation-id`. A sibling
   of `hooks/`, not inside it: `uninstall` only unsets `core.hooksPath`
   once that directory is empty, and a `-scope local` install has no such
   directory at all. One queue per workstation, whatever the install
@@ -130,11 +168,13 @@ block (or error) when the workstation is offline.
 ## Consequences
 
 - The hook's own execution time is unaffected by network conditions —
-  the only added cost is one local disk append.
+  the only added costs are one local disk append and one `git var` call.
 - Delivery latency is "next time this workstation is online and someone
   commits" — acceptable for adoption tracking, not for real-time alerting.
-- `repo.hash` is pseudonymous, not anonymous: whoever controls the
-  telemetry server and already knows the org's repo URLs can reverse it.
+- Events carry personal data (`actor.email`): the receiving side is
+  responsible for its legal basis, pseudonymization and retention.
+- Repository names reach the receiver in clear; personal and local
+  repositories are reported only by kind.
 - Delivery is best effort, which fits adoption tracking but not
   accounting. Events are dropped once the queue reaches its cap. On POSIX
   a hook that opened the queue just before a flush claimed it can append
