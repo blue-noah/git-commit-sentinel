@@ -48,6 +48,11 @@ block (or error) when the workstation is offline.
     "environment": { "git_version": "2.43.0", "os": "darwin", "arch": "arm64" }
   }
   ```
+- **Not the only producer**: the same event format can be emitted by
+  other tools enforcing the same rules, such as a server-side push check.
+  `tool.name` is therefore a stable slug identifying the producer, not a
+  constant; this hook always sends `git-commit-sentinel`. The receiving
+  side decides which producer a credential may speak for.
 - **Idempotency key**: `event_id` is a lowercase UUIDv7
   (`uuid.NewV7()`, stdlib since Go 1.27), generated once when the event
   is appended to the queue and resent verbatim on every retry. Failed
