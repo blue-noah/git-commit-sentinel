@@ -104,7 +104,11 @@
       "additionalProperties": false,
       "required": ["name", "version"],
       "properties": {
-        "name": { "type": "string", "const": "git-commit-sentinel" },
+        "name": {
+          "type": "string",
+          "pattern": "^[a-z0-9-]+$",
+          "description": "Producer of the event: \"git-commit-sentinel\" for this hook; other producers (e.g. a server-side push check) use their own stable slug. The receiving side checks it against the credential the event arrived with."
+        },
         "version": { "type": "string", "minLength": 1 }
       }
     },
