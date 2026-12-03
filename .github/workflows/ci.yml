@@ -90,8 +90,8 @@ jobs:
           receiver=$!
           trap 'kill $receiver' EXIT
           for _ in $(seq 20); do [ -s "$received.ready" ] && break; sleep 0.5; done
-          git config --global commitsentinel.telemetry.sink http
-          git config --global commitsentinel.telemetry.http.endpoint http://127.0.0.1:18999/v1/tenants/ci/events
+          GIT_COMMIT_SENTINEL_TELEMETRY_TOKEN=ci-token git-commit-sentinel setup \
+            -telemetry-sink http -telemetry-endpoint http://127.0.0.1:18999/v1/tenants/ci/events
 
           cd "$(mktemp -d)"
           git init -q
@@ -107,6 +107,7 @@ jobs:
           grep -q '"outcome": "passed"' "$received"
           grep -q '"host": "github.com", "path": "blue-noah/ci-repo"' "$received"
           grep -q '"traceparent": "00-' "$received"
+          grep -q '"authorization": "Bearer ci-token"' "$received"
           for _ in $(seq 20); do git-commit-sentinel doctor | grep -q "last delivery.*HTTP 202" && break; sleep 0.5; done
           git-commit-sentinel doctor | sed -n '/^telemetry/,$p'
           git-commit-sentinel doctor | grep -q "last delivery.*HTTP 202"
@@ -115,7 +116,7 @@ jobs:
         run: |
           git config --global commitsentinel.types feat,fix
           git-commit-sentinel uninstall
-          for key in core.hooksPath commitsentinel.types commitsentinel.telemetry.sink; do
+          for key in core.hooksPath commitsentinel.types commitsentinel.telemetry.sink commitsentinel.telemetry.http.token; do
             if git config --global --get "$key"; then
               echo "error: global $key is still set" >&2
               exit 1
