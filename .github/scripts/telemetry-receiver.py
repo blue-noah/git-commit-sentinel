@@ -20,6 +20,6 @@ class Receiver(BaseHTTPRequestHandler):
 
 
 # Loopback only, for the duration of one CI step: no TLS needed.
-server = HTTPServer(("127.0.0.1", int(sys.argv[1])), Receiver)  # NOSONAR
+server = HTTPServer(("127.0.0.1", int(sys.argv[1])), Receiver)
 print("ready", file=sys.stderr, flush=True)
 server.serve_forever()
