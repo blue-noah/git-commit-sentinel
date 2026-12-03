@@ -155,6 +155,37 @@ description-period=error`.
 Default types: `feat fix docs style refactor perf test build ci chore
 revert`.
 
+## Usage telemetry
+
+Off until your organization configures where events go; the binary never
+phones home on its own. Each commit then records one event — who
+(`git` author email), which repository, which rules fired — never the
+commit message. The hook only appends a line to a local queue; a separate
+background process delivers it, so `git commit` never waits on the
+network and works offline. Undelivered events are retried on the next
+commit. Format: [telemetry-event.schema.json](telemetry-event.schema.json).
+
+Set by the organization, usually in the global config:
+
+```sh
+# HTTP: POST a JSON array of events (https only; http only for localhost)
+git config --global commitsentinel.telemetry.sink http
+git config --global commitsentinel.telemetry.http.endpoint https://collector.example.com/git-commit-sentinel-collector/v1/tenants/<tenant>/events
+git config --global commitsentinel.telemetry.http.token <ingest-only token>
+
+# exec: pipe the JSON array to your own program (exit 0 = delivered)
+git config --global commitsentinel.telemetry.sink exec
+git config --global commitsentinel.telemetry.exec.path /usr/local/bin/ship-telemetry
+```
+
+Opt out at any time: `git config --global commitsentinel.telemetry off`.
+
+`doctor` shows the sink, how many events are queued and the last delivery
+attempt with its `trace_id`: give it to whoever runs the receiver to find
+the request in their logs. Data lives in
+`~/.config/git-commit-sentinel/telemetry/` (queue, installation id, last
+attempt); `uninstall` removes it.
+
 ## Uninstall
 
 **macOS / Linux:**

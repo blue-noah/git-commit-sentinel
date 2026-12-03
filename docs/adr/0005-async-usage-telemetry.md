@@ -2,7 +2,7 @@
 
 ## Status
 
-Proposed — design only, not implemented.
+Accepted
 
 ## Context
 
@@ -149,14 +149,15 @@ block (or error) when the workstation is offline.
   costs nothing.
 - **Delivery is pluggable, via the same registry pattern as `Rule`**
   ([ADR 0004](0004-off-warn-error-levels.md)): a `Sink` interface
-  (`Name() string`, `Send(events []Event) error`) that concrete sinks
+  (`Name() string`, `Send(ctx, batch []byte, traceparent string) (outcome string, err error)`) that concrete sinks
   self-register from their own file's `init()`. Which one runs is chosen
   by `commitsentinel.telemetry.sink`. Two built-ins cover the general
   case without ever touching this codebase for a new backend. Both
   receive the batch as one JSON array of events, each valid against the
   schema, and both run under the flush's 10-second timeout:
   - `http` — POSTs the batch (`Content-Type: application/json`) to
-    `commitsentinel.telemetry.http.endpoint`, which must be `https://`.
+    `commitsentinel.telemetry.http.endpoint`, which must be `https://`
+    (`http://` only for a loopback host, where nothing crosses the network).
     Optional auth: `commitsentinel.telemetry.http.token`, sent as
     `Authorization: Bearer <token>`. That token lives in plain git
     config, so it is meant to be an ingest-only credential; anything
