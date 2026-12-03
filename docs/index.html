@@ -179,7 +179,7 @@ git-commit-sentinel setup -telemetry-sink off   # opt out</code></pre>
 
   <h2>Diagnose</h2>
   <pre><code>git-commit-sentinel doctor</code></pre>
-  <p>Checks git version, <code>PATH</code>, hook status (global + local), effective config and telemetry delivery. <code>[FAIL]</code> means broken; <code>[WARN]</code> is worth a look, but commits are still checked. Common problems and fixes: <a href="https://github.com/blue-noah/git-commit-sentinel/blob/main/docs/MANUAL.md#troubleshooting">troubleshooting</a>.</p>
+  <p>Checks git version, <code>PATH</code>, hook status (global + local), effective config and telemetry delivery. <code>[FAIL]</code> means broken; <code>[WARN]</code> is worth a look, but commits are still checked; <code>[DIFF]</code> marks a setting that differs from the default, with the gitconfig file that sets it. Common problems and fixes: <a href="https://github.com/blue-noah/git-commit-sentinel/blob/main/docs/MANUAL.md#troubleshooting">troubleshooting</a>.</p>
 
   <h2>Uninstall</h2>
   <div class="snippet">

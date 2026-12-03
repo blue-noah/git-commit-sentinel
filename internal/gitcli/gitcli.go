@@ -199,6 +199,43 @@ func RemoveSection(scope Scope, name string) (bool, error) {
 	return true, nil
 }
 
+// ConfigEntry is one occurrence of a key in the git configuration files.
+// Key is canonical: section and name lowercased by git, subsection as written.
+type ConfigEntry struct {
+	Origin string // the file that sets it, e.g. /home/me/.gitconfig or .git/config
+	Key    string
+	Value  string
+}
+
+// ConfigEntries returns every occurrence, across all scopes, of the keys
+// matching pattern (a POSIX extended regexp on the canonical key), in the
+// order git reads them: the last occurrence of a key is its effective value.
+func ConfigEntries(pattern string) ([]ConfigEntry, error) {
+	out, found, err := gitGet([]string{"config", "--null", "--show-origin", "--get-regexp", pattern})
+	if err != nil {
+		return nil, fmt.Errorf("git config --get-regexp %s: %w", pattern, err)
+	}
+	if !found {
+		return nil, nil
+	}
+	// --null: "<origin>\0<key>\n<value>\0" per entry; a key with no value
+	// (a bare boolean) has no "\n<value>".
+	fields := strings.Split(strings.TrimSuffix(out, "\x00"), "\x00")
+	if len(fields)%2 != 0 {
+		return nil, fmt.Errorf("git config --get-regexp %s: unexpected output", pattern)
+	}
+	entries := make([]ConfigEntry, 0, len(fields)/2)
+	for i := 0; i < len(fields); i += 2 {
+		key, value, _ := strings.Cut(fields[i+1], "\n")
+		entries = append(entries, ConfigEntry{
+			Origin: strings.TrimPrefix(fields[i], "file:"),
+			Key:    key,
+			Value:  value,
+		})
+	}
+	return entries, nil
+}
+
 // ConfigSource adapts a Scope to the config.Source interface:
 //
 //	cfg, err := config.Load(gitcli.ConfigSource{Scope: gitcli.ScopeEffective})
