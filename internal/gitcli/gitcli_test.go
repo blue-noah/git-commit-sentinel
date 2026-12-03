@@ -2,6 +2,7 @@ package gitcli
 
 import (
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -364,4 +365,43 @@ func TestOriginURL(t *testing.T) {
 			t.Errorf("OriginURL() = %q, %v", got, err)
 		}
 	})
+}
+
+func TestConfigEntries(t *testing.T) {
+	withGet(t, func(args []string) (string, bool, error) {
+		if got := strings.Join(args, " "); got != `config --null --show-origin --get-regexp ^commitsentinel\.` {
+			t.Errorf("args = %q", got)
+		}
+		return "file:/home/me/.gitconfig\x00commitsentinel.types\nfeat,fix\x00" +
+			"file:.git/config\x00commitsentinel.types\nfeat\x00" +
+			"file:.git/config\x00commitsentinel.flag\x00", true, nil
+	})
+
+	got, err := ConfigEntries(`^commitsentinel\.`)
+	want := []ConfigEntry{
+		{"/home/me/.gitconfig", "commitsentinel.types", "feat,fix"},
+		{".git/config", "commitsentinel.types", "feat"},
+		{".git/config", "commitsentinel.flag", ""},
+	}
+	if err != nil || !slices.Equal(got, want) {
+		t.Fatalf("ConfigEntries = %v, %v; want %v, nil", got, err, want)
+	}
+}
+
+func TestConfigEntriesNoMatch(t *testing.T) {
+	withGet(t, func([]string) (string, bool, error) { return "", false, nil })
+	if got, err := ConfigEntries("x"); err != nil || got != nil {
+		t.Fatalf("ConfigEntries = %v, %v; want nil, nil", got, err)
+	}
+}
+
+func TestConfigEntriesFailures(t *testing.T) {
+	withGet(t, func([]string) (string, bool, error) { return "", false, errors.New("boom") })
+	if _, err := ConfigEntries("x"); err == nil {
+		t.Error("ConfigEntries = nil error; want the git failure")
+	}
+	withGet(t, func([]string) (string, bool, error) { return "file:a\x00", true, nil })
+	if _, err := ConfigEntries("x"); err == nil {
+		t.Error("ConfigEntries = nil error on truncated output; want an error")
+	}
 }

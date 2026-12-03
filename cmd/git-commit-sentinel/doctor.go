@@ -8,6 +8,8 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/blue-noah/git-commit-sentinel/internal/config"
@@ -27,6 +29,9 @@ const (
 	levelOK checkLevel = iota
 	levelWarn
 	levelFail
+	// levelDiff marks a setting that differs from the built-in default: a
+	// deliberate choice, not a problem, but worth seeing.
+	levelDiff
 )
 
 func (l checkLevel) label() string {
@@ -35,6 +40,8 @@ func (l checkLevel) label() string {
 		return "[OK]  "
 	case levelWarn:
 		return "[WARN]"
+	case levelDiff:
+		return "[DIFF]"
 	default:
 		return "[FAIL]"
 	}
@@ -51,6 +58,9 @@ func warn(format string, a ...any) checkResult {
 }
 func fail(format string, a ...any) checkResult {
 	return checkResult{levelFail, fmt.Sprintf(format, a...)}
+}
+func diff(format string, a ...any) checkResult {
+	return checkResult{levelDiff, fmt.Sprintf(format, a...)}
 }
 
 type section struct {
@@ -192,22 +202,141 @@ func checkLocalRepo() []checkResult {
 	return results
 }
 
+// configKeys matches the enforcement keys in git config; telemetry keys
+// (which may hold a token) are left out.
+const configKeys = `^commitsentinel\.(types|headermaxlength|rules\..+)$`
+
+// checkConfig shows the effective value of every setting. Those that
+// differ from the built-in default are marked [DIFF], with the default and
+// the file that sets them.
 func checkConfig() []checkResult {
 	cfg, err := config.Load(gitcli.ConfigSource{Scope: gitcli.ScopeEffective}, conventionalcommit.RuleNames())
 	if err != nil {
 		return []checkResult{fail("%v", err)}
 	}
+	entries, err := gitcli.ConfigEntries(configKeys)
+	if err != nil {
+		return []checkResult{fail("%v", err)}
+	}
+	origins := map[string][]string{}
+	for _, e := range entries {
+		key := strings.ToLower(e.Key)
+		origins[key] = append(origins[key], e.Origin)
+	}
+	where := func(key string) string { return describeOrigins(origins[strings.ToLower(key)]) }
+
 	rules := conventionalcommit.Rules()
-	results := make([]checkResult, 0, len(rules)+2)
+	results := make([]checkResult, 0, len(rules)+3)
 	for _, r := range rules {
 		level := conventionalcommit.EffectiveLevel(cfg, r)
-		results = append(results, ok("%-20s %-6s (%s)", r.Name(), level, r.Description()))
+		results = append(results, settingResult(
+			fmt.Sprintf("%-20s %-6s", r.Name(), level), r.Description(),
+			level == r.DefaultLevel(), "default "+string(r.DefaultLevel()), where(config.KeyRule(r.Name())),
+		))
 	}
-	results = append(results,
-		ok("%-20s %v", "types", cfg.AllowedTypes()),
-		ok("%-20s %d", "headerMaxLength", cfg.MaxHeaderLength()),
-	)
+
+	defaults := config.Config{}
+	types, defaultTypes := cfg.AllowedTypes(), defaults.AllowedTypes()
+	results = append(results, settingResult(
+		fmt.Sprintf("%-20s %v", "types", types), "allowed commit types",
+		slices.Equal(types, defaultTypes), typesChange(defaultTypes, types), where(config.KeyTypes),
+	))
+	maxLen, defaultMaxLen := cfg.MaxHeaderLength(), defaults.MaxHeaderLength()
+	results = append(results, settingResult(
+		fmt.Sprintf("%-20s %-6d", "headerMaxLength", maxLen), "header length limit",
+		maxLen == defaultMaxLen, fmt.Sprintf("default %d", defaultMaxLen), where(config.KeyHeaderMaxLength),
+	))
+
+	known := conventionalcommit.RuleNames()
+	for _, e := range entries {
+		rule, isRule := strings.CutPrefix(e.Key, config.KeyRule(""))
+		if isRule && !slices.Contains(known, rule) {
+			results = append(results, warn("%s in %s: no such rule, ignored (rules: %s)",
+				e.Key, shortPath(e.Origin), strings.Join(known, ", ")))
+		}
+	}
 	return results
+}
+
+// settingResult reports one setting: [OK] with its description when it has
+// the default value, [DIFF] with how it differs and where it is set
+// otherwise. A default value set explicitly still says where.
+func settingResult(head, about string, isDefault bool, change, origin string) checkResult {
+	if isDefault {
+		if origin != "" {
+			return ok("%s (%s; set in %s)", head, about, origin)
+		}
+		return ok("%s (%s)", head, about)
+	}
+	if origin == "" {
+		return diff("%s (%s)", head, change)
+	}
+	return diff("%s (%s; set in %s)", head, change, origin)
+}
+
+// typesChange says how the allowed types differ from the default ones.
+func typesChange(defaults, types []string) string {
+	var added, removed []string
+	for _, t := range types {
+		if !slices.Contains(defaults, t) {
+			added = append(added, t)
+		}
+	}
+	for _, t := range defaults {
+		if !slices.Contains(types, t) {
+			removed = append(removed, t)
+		}
+	}
+	var parts []string
+	if len(added) > 0 {
+		parts = append(parts, "added "+strings.Join(added, ", "))
+	}
+	if len(removed) > 0 {
+		parts = append(parts, "removed "+strings.Join(removed, ", "))
+	}
+	if len(parts) == 0 {
+		return "default types, in another order"
+	}
+	return "vs default: " + strings.Join(parts, "; ")
+}
+
+// describeOrigins names the file whose value wins (git reads them in
+// order, the last one counts) and the ones it overrides.
+func describeOrigins(origins []string) string {
+	if len(origins) == 0 {
+		return ""
+	}
+	last := len(origins) - 1
+	s := shortPath(origins[last])
+	if last > 0 {
+		shadowed := make([]string, 0, last)
+		for _, o := range origins[:last] {
+			if o != origins[last] && !slices.Contains(shadowed, shortPath(o)) {
+				shadowed = append(shadowed, shortPath(o))
+			}
+		}
+		if len(shadowed) > 0 {
+			s += ", overriding " + strings.Join(shadowed, ", ")
+		}
+	}
+	return s
+}
+
+// shortPath writes a path under the home directory as ~/... It takes the
+// home directory from HOME first, as git does, also on Windows.
+func shortPath(path string) string {
+	home := os.Getenv("HOME")
+	if home == "" {
+		home, _ = os.UserHomeDir()
+	}
+	if home == "" || !filepath.IsAbs(path) {
+		return path
+	}
+	rel, err := filepath.Rel(home, path)
+	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		return path
+	}
+	return "~/" + filepath.ToSlash(rel)
 }
 
 func checkHookFile(path string) checkResult {

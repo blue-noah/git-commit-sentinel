@@ -127,6 +127,18 @@ effective config and telemetry delivery. `[FAIL]` = broken; `[WARN]` = worth a l
 are still checked. Each line says how to fix it. Run this first whenever
 the hook doesn't fire.
 
+Under *effective configuration*, `[DIFF]` marks a setting that differs from
+the built-in default: it shows the default and the gitconfig file that sets
+it, and which file it overrides. Rule keys that match no rule, usually a
+typo, are reported as `[WARN]`: the hook ignores them.
+
+```text
+[DIFF] header-length        off    (default warn; set in ~/.gitconfig)
+[DIFF] types                [feat fix wip] (vs default: added wip; removed docs, ...; set in .git/config)
+[DIFF] headerMaxLength      80     (default 100; set in .git/config, overriding ~/.gitconfig)
+[WARN] commitsentinel.rules.header-lenght in ~/.gitconfig: no such rule, ignored (rules: ...)
+```
+
 ## Configuration
 
 Lives in `git config`, section `commitsentinel` — no separate config file.
