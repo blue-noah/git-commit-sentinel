@@ -2,7 +2,7 @@
 
 ## Status
 
-Proposed — design only, not implemented. Depends on [ADR 0005](0005-async-usage-telemetry.md).
+Accepted. Depends on [ADR 0005](0005-async-usage-telemetry.md).
 
 ## Context
 

@@ -81,11 +81,41 @@ jobs:
           esac
           git commit -q --allow-empty -m "feat: no PATH needed"
 
+      # The hook queues the event and returns; a detached process delivers it.
+      - name: Telemetry is delivered by the detached flush
+        run: |
+          py=$(command -v python3 || command -v python)
+          received="$RUNNER_TEMP/telemetry-received.ndjson"
+          "$py" .github/scripts/telemetry-receiver.py 18999 "$received" &
+          receiver=$!
+          trap 'kill $receiver' EXIT
+          for _ in $(seq 20); do [ -f "$received.ready" ] && break; sleep 0.5; done
+          git config --global commitsentinel.telemetry.sink http
+          git config --global commitsentinel.telemetry.http.endpoint http://127.0.0.1:18999/v1/tenants/ci/events
+
+          cd "$(mktemp -d)"
+          git init -q
+          git remote add origin git@github.com:Blue-Noah/CI-Repo.git
+          git commit -q --allow-empty -m "feat: telemetry e2e"
+          for _ in $(seq 40); do [ -s "$received" ] && break; sleep 0.5; done
+          if ! [ -s "$received" ]; then
+            echo "error: no telemetry batch received within 20s" >&2
+            git-commit-sentinel doctor || true
+            exit 1
+          fi
+          cat "$received"
+          grep -q '"outcome": "passed"' "$received"
+          grep -q '"host": "github.com", "path": "blue-noah/ci-repo"' "$received"
+          grep -q '"traceparent": "00-' "$received"
+          for _ in $(seq 20); do git-commit-sentinel doctor | grep -q "last delivery.*HTTP 202" && break; sleep 0.5; done
+          git-commit-sentinel doctor | sed -n '/^telemetry/,$p'
+          git-commit-sentinel doctor | grep -q "last delivery.*HTTP 202"
+
       - name: Uninstall removes the hook and settings
         run: |
           git config --global commitsentinel.types feat,fix
           git-commit-sentinel uninstall
-          for key in core.hooksPath commitsentinel.types; do
+          for key in core.hooksPath commitsentinel.types commitsentinel.telemetry.sink; do
             if git config --global --get "$key"; then
               echo "error: global $key is still set" >&2
               exit 1

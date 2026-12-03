@@ -316,3 +316,52 @@ func TestConfigSource(t *testing.T) {
 		t.Errorf("ConfigSource.Get = %q, %v, %v; want \"feat\", true, nil", v, ok, err)
 	}
 }
+
+func TestAuthorEmail(t *testing.T) {
+	cases := []struct {
+		name    string
+		out     string
+		err     error
+		want    string
+		wantErr bool
+	}{
+		{"given an author ident when reading the email then it is extracted", "Jane <a> Doe <jane@example.com> 1764756000 +0100", nil, "jane@example.com", false},
+		{"given an ident without email when reading it then it fails", "Jane Doe 1764756000 +0100", nil, "", true},
+		{"given an empty email when reading it then it fails", "Jane <> 1764756000 +0100", nil, "", true},
+		{"given git var failing when reading the email then it fails", "", errors.New("no ident"), "", true},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			withOutput(t, func(args []string) (string, error) {
+				if strings.Join(args, " ") != "var GIT_AUTHOR_IDENT" {
+					t.Errorf("args = %v", args)
+				}
+				return c.out, c.err
+			})
+			got, err := AuthorEmail()
+			if got != c.want || (err != nil) != c.wantErr {
+				t.Errorf("AuthorEmail() = %q, %v", got, err)
+			}
+		})
+	}
+}
+
+func TestOriginURL(t *testing.T) {
+	t.Run("given an origin when reading its URL then it is returned", func(t *testing.T) {
+		withGet(t, func(args []string) (string, bool, error) {
+			if strings.Join(args, " ") != "config --get remote.origin.url" {
+				t.Errorf("args = %v", args)
+			}
+			return "git@github.com:a/b.git", true, nil
+		})
+		if got, err := OriginURL(); got != "git@github.com:a/b.git" || err != nil {
+			t.Errorf("OriginURL() = %q, %v", got, err)
+		}
+	})
+	t.Run("given no origin when reading its URL then it is empty", func(t *testing.T) {
+		withGet(t, func([]string) (string, bool, error) { return "", false, nil })
+		if got, err := OriginURL(); got != "" || err != nil {
+			t.Errorf("OriginURL() = %q, %v", got, err)
+		}
+	})
+}

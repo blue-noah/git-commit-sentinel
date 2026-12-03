@@ -24,6 +24,10 @@ Configuration lives in git config, under the "commitsentinel" section:
   git config --global commitsentinel.headerMaxLength 72
   git config --global commitsentinel.rules.<rule> off|warn|error
 
+Usage telemetry is off until an organization configures a sink
+(commitsentinel.telemetry.sink); opt out with:
+  git config --global commitsentinel.telemetry off
+
 Run "git-commit-sentinel doctor" to list every rule with its effective level.
 Manual: https://github.com/blue-noah/git-commit-sentinel/blob/main/docs/MANUAL.md
 `
@@ -47,6 +51,8 @@ func realMain(args []string) int {
 		return runDoctor(args[1:])
 	case "uninstall":
 		return runUninstall(args[1:])
+	case "telemetry-flush":
+		return runTelemetryFlush(args[1:])
 	case "-h", "--help", "help":
 		fmt.Fprint(os.Stdout, usage)
 		return 0

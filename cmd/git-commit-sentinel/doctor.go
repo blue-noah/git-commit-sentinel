@@ -8,11 +8,13 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"time"
 
 	"github.com/blue-noah/git-commit-sentinel/internal/config"
 	"github.com/blue-noah/git-commit-sentinel/internal/conventionalcommit"
 	"github.com/blue-noah/git-commit-sentinel/internal/gitcli"
 	"github.com/blue-noah/git-commit-sentinel/internal/hookfile"
+	"github.com/blue-noah/git-commit-sentinel/internal/telemetry"
 )
 
 var lookPath = exec.LookPath
@@ -69,6 +71,7 @@ func runDoctor(args []string) int {
 		{"global hook", checkGlobalHook()},
 		{"local repository", checkLocalRepoSection()},
 		{"effective configuration", checkConfig()},
+		{"telemetry", checkTelemetry()},
 	}
 
 	healthy := printReport(os.Stdout, sections)
@@ -225,4 +228,62 @@ func checkHookFile(path string) checkResult {
 		return warn("%s was written by another git-commit-sentinel binary or version; re-run `git-commit-sentinel setup` to point it at this one", path)
 	}
 	return ok("%s is installed and managed", path)
+}
+
+// checkTelemetry reports whether hook runs are recorded, where they go, the
+// queue, and the last delivery attempt with its trace id (ADR 0006).
+func checkTelemetry() []checkResult {
+	src := gitcli.ConfigSource{Scope: gitcli.ScopeEffective}
+	settings, err := telemetry.LoadSettings(src)
+	switch {
+	case err != nil:
+		return []checkResult{fail("%v", err)}
+	case settings.Off:
+		return []checkResult{ok("disabled (%s = off)", telemetry.KeyTelemetry)}
+	case settings.SinkName == "":
+		return []checkResult{ok("inactive: %s is not set", telemetry.KeySink)}
+	}
+	sink, err := telemetry.NewSink(settings.SinkName, src)
+	if err != nil {
+		return []checkResult{fail("%v", err)}
+	}
+	results := []checkResult{ok("sink %s", describeSink(sink))}
+	dir, err := telemetry.DefaultDir()
+	if err != nil {
+		return append(results, fail("%v", err))
+	}
+	q := telemetry.Queue{Dir: dir}
+	events, size, err := q.Stats()
+	switch {
+	case err != nil:
+		results = append(results, fail("queue %s: %v", dir, err))
+	case size >= telemetry.MaxQueueBytes:
+		results = append(results, warn("queue full (%d events, %d KiB): new events are dropped until a delivery succeeds", events, size>>10))
+	default:
+		results = append(results, ok("%d events queued in %s", events, dir))
+	}
+	last, found, err := q.ReadLastFlush()
+	switch {
+	case err != nil:
+		results = append(results, warn("last delivery unreadable: %v", err))
+	case !found:
+		results = append(results, ok("no delivery attempted yet"))
+	case last.OK:
+		results = append(results, ok("last delivery %s: %d events, %s, trace_id %s", last.At.Local().Format(time.DateTime), last.Events, last.Outcome, last.TraceID))
+	default:
+		results = append(results, warn("last delivery %s failed: %s (%s), trace_id %s; events stay queued for the next commit",
+			last.At.Local().Format(time.DateTime), last.Outcome, last.Error, last.TraceID))
+	}
+	return results
+}
+
+func describeSink(sink telemetry.Sink) string {
+	switch s := sink.(type) {
+	case interface{ Endpoint() string }:
+		return sink.Name() + " -> " + s.Endpoint()
+	case interface{ Program() string }:
+		return sink.Name() + " -> " + s.Program()
+	default:
+		return sink.Name()
+	}
 }

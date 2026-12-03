@@ -209,3 +209,23 @@ type ConfigSource struct {
 func (s ConfigSource) Get(key string) (value string, ok bool, err error) {
 	return ConfigGet(s.Scope, key)
 }
+
+// AuthorEmail returns the email git will record as the author of the next
+// commit: `git var GIT_AUTHOR_IDENT` honors GIT_AUTHOR_EMAIL and per-repo config.
+func AuthorEmail() (string, error) {
+	out, err := gitOutput([]string{"var", "GIT_AUTHOR_IDENT"})
+	if err != nil {
+		return "", fmt.Errorf("git var GIT_AUTHOR_IDENT: %w", err)
+	}
+	open, end := strings.LastIndex(out, "<"), strings.LastIndex(out, ">")
+	if open < 0 || end < open+2 {
+		return "", fmt.Errorf("git var GIT_AUTHOR_IDENT: no email in %q", out)
+	}
+	return out[open+1 : end], nil
+}
+
+// OriginURL returns the URL of the origin remote, or "" when there is none.
+func OriginURL() (string, error) {
+	url, _, err := ConfigGet(ScopeEffective, "remote.origin.url")
+	return url, err
+}

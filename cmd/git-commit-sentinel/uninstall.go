@@ -9,13 +9,15 @@ import (
 
 	"github.com/blue-noah/git-commit-sentinel/internal/gitcli"
 	"github.com/blue-noah/git-commit-sentinel/internal/hookfile"
+	"github.com/blue-noah/git-commit-sentinel/internal/telemetry"
 )
 
 const uninstallUsage = `usage: git-commit-sentinel uninstall [flags]
 
 Removes what setup installed: the commit-msg hook it wrote, the global
 core.hooksPath pointing at that hook's directory, and the commitsentinel
-settings. Hooks and settings it didn't create are left alone. The binary
+settings; the global uninstall also removes the telemetry queue and the
+installation id. Hooks and settings it didn't create are left alone. The binary
 itself stays: the uninstall scripts run this command, then delete the
 binary and its PATH entry (see the manual).
 
@@ -29,7 +31,7 @@ Running it again when nothing is left to remove is a no-op.
 
 // configSections are the git config sections setup and users write to:
 // rule levels live in a subsection of their own.
-var configSections = []string{"commitsentinel", "commitsentinel.rules"}
+var configSections = append([]string{"commitsentinel", "commitsentinel.rules"}, telemetry.ConfigSections...)
 
 func runUninstall(args []string) int {
 	fs := flag.NewFlagSet("uninstall", flag.ContinueOnError)
@@ -46,7 +48,7 @@ func runUninstall(args []string) int {
 	var err error
 	switch *scope {
 	case "global":
-		gitScope, err = gitcli.ScopeGlobal, uninstallGlobal()
+		gitScope, err = gitcli.ScopeGlobal, errors.Join(uninstallGlobal(), removeTelemetryData())
 	case "local":
 		gitScope, err = gitcli.ScopeLocal, uninstallLocal()
 	default:
@@ -118,6 +120,21 @@ func uninstallLocal() error {
 		fmt.Println("no git-commit-sentinel hook in this repository")
 	}
 	return nil
+}
+
+// removeTelemetryData deletes the telemetry queue and the installation id,
+// so a reinstall counts as a new installation (ADR 0005). There is one per
+// workstation, so only the global uninstall removes it.
+func removeTelemetryData() error {
+	dir, err := telemetry.DefaultDir()
+	if err != nil {
+		return err
+	}
+	removed, err := telemetry.Queue{Dir: dir}.Remove()
+	if removed && err == nil {
+		fmt.Printf("removed telemetry data %s\n", dir)
+	}
+	return err
 }
 
 // removeManagedHook deletes the hook at path if git-commit-sentinel wrote

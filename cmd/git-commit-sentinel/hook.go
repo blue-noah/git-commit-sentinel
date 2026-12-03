@@ -43,6 +43,7 @@ func runHook(args []string) int {
 
 	msg := stripComments(string(raw))
 	findings := conventionalcommit.Validate(msg, cfg)
+	recordTelemetry(findings)
 
 	for _, f := range findings {
 		label := "warning"
