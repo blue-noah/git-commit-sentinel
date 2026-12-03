@@ -171,9 +171,15 @@ git config --global commitsentinel.headerMaxLength 72
 git config --global commitsentinel.rules.&lt;rule&gt; off|warn|error</code></pre>
   <p>Default types: <code>feat fix docs style refactor perf test build ci chore revert</code>. More in the <a href="https://github.com/blue-noah/git-commit-sentinel/blob/main/docs/MANUAL.md#configuration">manual</a>.</p>
 
+  <h2>Usage telemetry</h2>
+  <p>Off until your organization sets where events go; the binary never phones home on its own. Each commit then records who, which repository and which rules fired, never the message, and is sent in the background, so <code>git commit</code> never waits on the network.</p>
+  <pre><code>GIT_COMMIT_SENTINEL_TELEMETRY_TOKEN=&lt;token&gt; git-commit-sentinel setup -telemetry-sink http -telemetry-endpoint &lt;url&gt;
+git-commit-sentinel setup -telemetry-sink off   # opt out</code></pre>
+  <p>Details in the <a href="https://github.com/blue-noah/git-commit-sentinel/blob/main/docs/MANUAL.md#usage-telemetry">manual</a>.</p>
+
   <h2>Diagnose</h2>
   <pre><code>git-commit-sentinel doctor</code></pre>
-  <p>Checks git version, <code>PATH</code>, hook status (global + local) and effective config. <code>[FAIL]</code> means broken; <code>[WARN]</code> is worth a look, but commits are still checked. Common problems and fixes: <a href="https://github.com/blue-noah/git-commit-sentinel/blob/main/docs/MANUAL.md#troubleshooting">troubleshooting</a>.</p>
+  <p>Checks git version, <code>PATH</code>, hook status (global + local), effective config and telemetry delivery. <code>[FAIL]</code> means broken; <code>[WARN]</code> is worth a look, but commits are still checked. Common problems and fixes: <a href="https://github.com/blue-noah/git-commit-sentinel/blob/main/docs/MANUAL.md#troubleshooting">troubleshooting</a>.</p>
 
   <h2>Uninstall</h2>
   <div class="snippet">

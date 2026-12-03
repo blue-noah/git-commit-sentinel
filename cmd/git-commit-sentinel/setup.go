@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"flag"
 	"fmt"
 	"os"
@@ -26,6 +27,17 @@ Flags:
   -types <csv>          set commitsentinel.types at the target scope
   -rule <name>=<level>  set a rule's level at the target scope (off|warn|error),
                         repeatable
+
+Usage telemetry (off until a sink is set; see the manual):
+  -telemetry-sink http|exec|off
+                        where hook runs are sent; off opts out
+  -telemetry-endpoint <url>
+                        with http: the collector URL (https://, or http:// for localhost)
+  -telemetry-token-stdin
+                        with http: read the token from stdin instead of
+                        $GIT_COMMIT_SENTINEL_TELEMETRY_TOKEN
+  -telemetry-exec <path>
+                        with exec: the program that receives each batch on stdin
 
 Running setup again with the same flags is a no-op; running it with
 different values updates the existing installation in place.
@@ -60,6 +72,11 @@ func runSetup(args []string) int {
 	types := fs.String("types", "", "")
 	var rules ruleLevelFlags
 	fs.Var(&rules, "rule", "")
+	var tf telemetryFlags
+	fs.StringVar(&tf.sink, "telemetry-sink", "", "")
+	fs.StringVar(&tf.endpoint, "telemetry-endpoint", "", "")
+	fs.BoolVar(&tf.tokenStdin, "telemetry-token-stdin", false, "")
+	fs.StringVar(&tf.execPath, "telemetry-exec", "", "")
 
 	if err := fs.Parse(args); err != nil {
 		return 2
@@ -69,7 +86,21 @@ func runSetup(args []string) int {
 		return 2
 	}
 
+	plan, err := planTelemetry(tf, os.Stdin)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "git-commit-sentinel: %v\n", err)
+		return 2
+	}
+
 	if err := preflightGitVersion(*scope); err != nil {
+		return abort(err)
+	}
+	if *scope == "local" && !gitcli.InsideRepo() {
+		return abort(errNotInRepo)
+	}
+	// Checked before anything is written: a rejected telemetry setting
+	// leaves the installation as it was.
+	if err := checkTelemetryPlan(plan, scopeOf(*scope)); err != nil {
 		return abort(err)
 	}
 	warnIfBinaryMissing()
@@ -81,6 +112,9 @@ func runSetup(args []string) int {
 	}
 
 	if err := applyOverrides(gitScope, *types, rules); err != nil {
+		return abort(err)
+	}
+	if err := applyTelemetry(plan, gitScope); err != nil {
 		return abort(err)
 	}
 
@@ -124,6 +158,15 @@ func hookBinaryPath() string {
 		return hookfile.BinaryName
 	}
 	return filepath.ToSlash(exe)
+}
+
+var errNotInRepo = errors.New("not inside a git repository; run this from within the repository you want to configure, or use -scope global")
+
+func scopeOf(scope string) gitcli.Scope {
+	if scope == "local" {
+		return gitcli.ScopeLocal
+	}
+	return gitcli.ScopeGlobal
 }
 
 func installForScope(scope, hooksDirFlag string, policy overwritePolicy) (gitcli.Scope, error) {
@@ -178,7 +221,7 @@ func setupGlobal(hooksDirFlag string, policy overwritePolicy) error {
 
 func setupLocal(policy overwritePolicy) error {
 	if !gitcli.InsideRepo() {
-		return fmt.Errorf("not inside a git repository; run this from within the repository you want to configure, or use -scope global")
+		return errNotInRepo
 	}
 
 	gitDir, err := gitcli.GitDir()

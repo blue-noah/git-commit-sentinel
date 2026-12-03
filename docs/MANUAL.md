@@ -122,8 +122,8 @@ change) are optional. Example: `feat(auth)!: drop legacy tokens`.
 git-commit-sentinel doctor
 ```
 
-Checks git version, binary on `PATH`, hook status (global + local), and
-effective config. `[FAIL]` = broken; `[WARN]` = worth a look, but commits
+Checks git version, binary on `PATH`, hook status (global + local),
+effective config and telemetry delivery. `[FAIL]` = broken; `[WARN]` = worth a look, but commits
 are still checked. Each line says how to fix it. Run this first whenever
 the hook doesn't fire.
 
@@ -165,20 +165,34 @@ background process delivers it, so `git commit` never waits on the
 network and works offline. Undelivered events are retried on the next
 commit. Format: [telemetry-event.schema.json](telemetry-event.schema.json).
 
-Set by the organization, usually in the global config:
+Set by the organization, usually in the global config. `setup` writes the
+settings after checking them; the token is read from an environment
+variable (or stdin with `-telemetry-token-stdin`), never from the command
+line:
 
 ```sh
 # HTTP: POST a JSON array of events (https only; http only for localhost)
-git config --global commitsentinel.telemetry.sink http
-git config --global commitsentinel.telemetry.http.endpoint https://collector.example.com/git-commit-sentinel-collector/v1/tenants/<tenant>/events
-git config --global commitsentinel.telemetry.http.token <ingest-only token>
+GIT_COMMIT_SENTINEL_TELEMETRY_TOKEN=<ingest-only token> \
+  git-commit-sentinel setup -telemetry-sink http \
+  -telemetry-endpoint https://collector.example.com/git-commit-sentinel-collector/v1/tenants/<tenant>/events
 
 # exec: pipe the JSON array to your own program (exit 0 = delivered)
-git config --global commitsentinel.telemetry.sink exec
-git config --global commitsentinel.telemetry.exec.path /usr/local/bin/ship-telemetry
+git-commit-sentinel setup -telemetry-sink exec -telemetry-exec /usr/local/bin/ship-telemetry
 ```
 
-Opt out at any time: `git config --global commitsentinel.telemetry off`.
+To rotate the token, run the http line again without `-telemetry-endpoint`:
+the endpoint already set is kept. The same settings as plain `git config`
+keys, for configuration management tools:
+
+```sh
+git config --global commitsentinel.telemetry.sink http        # or exec
+git config --global commitsentinel.telemetry.http.endpoint <url>
+git config --global commitsentinel.telemetry.http.token <token>
+git config --global commitsentinel.telemetry.exec.path <program>
+```
+
+Opt out at any time: `git-commit-sentinel setup -telemetry-sink off`, or
+`git config --global commitsentinel.telemetry off`.
 
 `doctor` shows the sink, how many events are queued and the last delivery
 attempt with its `trace_id`: give it to whoever runs the receiver to find
@@ -253,6 +267,9 @@ local` inside each of them, or afterwards delete their
 | `setup`: "too old for a global install" | git < 2.9.0 — upgrade, or use `-scope local` per repo. |
 | `setup`: "a hook already exists ... not created by git-commit-sentinel" | Another tool owns that hook. Use `-force` only if replacing it is intended. |
 | Disable a check | `git config --global commitsentinel.rules.<rule> off` |
+| `doctor`: telemetry "last delivery ... failed" | Events stay queued and go out with a later commit. Give the `trace_id` to whoever runs the receiver: it identifies the request in their logs. `HTTP 401`: the token is wrong or revoked, set a new one with `setup -telemetry-sink http`. |
+| `doctor`: telemetry "queue full" | Nothing has been delivered for a long time; new events are dropped until a delivery succeeds. Check the last delivery line, fix the sink, then make a commit. |
+| `setup`/`doctor`: "`commitsentinel.telemetry.http.endpoint` must be an https:// URL" | Plain `http://` is accepted only for `localhost`. Use the collector's `https://` URL. |
 | The install one-liner fails or stops halfway (timeouts, a corporate proxy cutting off the download) | Download the script to a file, read it, then run it, instead of piping it into `sh` or `iex`. macOS/Linux: `curl --proto '=https' --tlsv1.2 -fsSL https://raw.githubusercontent.com/blue-noah/git-commit-sentinel/main/scripts/install.sh -o install.sh && chmod +x install.sh && ./install.sh`. Windows: `irm https://raw.githubusercontent.com/blue-noah/git-commit-sentinel/main/scripts/install.ps1 -OutFile install.ps1; .\install.ps1`; if PowerShell says running scripts is disabled, run `Set-ExecutionPolicy -Scope Process Bypass` first (it applies to that window only). The same works for the uninstall scripts. |
 | Windows: SmartScreen or antivirus warns about the binary | The release binaries aren't code-signed. The install script verifies the SHA-256 checksum and its download isn't marked by SmartScreen. For a browser download, check it against `SHA256SUMS.txt` (`Get-FileHash <file>`), then `Unblock-File <file>`. |
 | macOS: "cannot be opened because the developer cannot be verified" | The release binaries aren't signed/notarized. Only affects binaries downloaded via a browser (Gatekeeper quarantines them); `curl`/`wget` downloads and `go install`-built binaries are unaffected. Fix: `xattr -d com.apple.quarantine ./git-commit-sentinel-*-darwin-arm64`, or right-click → Open once. |
