@@ -28,7 +28,8 @@ Usage telemetry is off until an organization configures a sink
 (commitsentinel.telemetry.sink); opt out with:
   git config --global commitsentinel.telemetry off
 
-Run "git-commit-sentinel doctor" to list every rule with its effective level.
+Run "git-commit-sentinel doctor" to list every rule with its effective level;
+GIT_COMMIT_SENTINEL_DEBUG=1 git commit ... shows what the hook does on a commit.
 Manual: https://github.com/blue-noah/git-commit-sentinel/blob/main/docs/MANUAL.md
 `
 

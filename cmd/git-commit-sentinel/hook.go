@@ -27,6 +27,8 @@ func runHook(args []string) int {
 		return 2
 	}
 	path := rest[0]
+	enableDebug()
+	debugf("version %s, message file %s", currentVersion(), path)
 
 	raw, err := os.ReadFile(path)
 	if err != nil {
@@ -41,8 +43,11 @@ func runHook(args []string) int {
 		return 2
 	}
 
+	debugConfig(cfg)
+
 	msg := stripComments(string(raw))
 	findings := conventionalcommit.Validate(msg, cfg)
+	debugf("%d findings, errors: %t", len(findings), conventionalcommit.HasErrors(findings))
 	recordTelemetry(findings)
 
 	for _, f := range findings {
