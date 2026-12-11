@@ -14,7 +14,10 @@
 #   git-commit-sentinel-<version>-linux-amd64
 #   git-commit-sentinel-<version>-linux-arm64
 #   SHA256SUMS.txt
+#
+# Progress goes to stderr; DEBUG=1 traces every command.
 set -euo pipefail
+[[ "${DEBUG:-0}" == 0 ]] || set -x
 
 VERSION="${1:-0.0.1}"
 ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
@@ -35,9 +38,10 @@ mkdir -p "$DIST"
 
 for target in "${TARGETS[@]}"; do
 	read -r goos goarch out <<<"$target"
-	echo "==> ${goos}/${goarch} -> dist/${out}"
+	echo "==> ${goos}/${goarch} -> dist/${out}" >&2
 	CGO_ENABLED=0 GOOS="$goos" GOARCH="$goarch" \
-		go build -trimpath -ldflags "$LDFLAGS" -o "$DIST/$out" "$PKG"
+		go build -trimpath -ldflags "$LDFLAGS" -o "$DIST/$out" "$PKG" ||
+		{ echo "ERROR: go build for ${goos}/${goarch} failed (see the compiler output above)" >&2; exit 1; }
 done
 
 # Prefer sha256sum (Linux, most CI images); fall back to shasum -a 256
@@ -48,10 +52,9 @@ else
 	CHECKSUM_CMD=(shasum -a 256)
 fi
 
-echo
-echo "==> checksums"
-(cd "$DIST" && "${CHECKSUM_CMD[@]}" -- * | tee SHA256SUMS.txt)
+echo "==> checksums" >&2
+(cd "$DIST" && "${CHECKSUM_CMD[@]}" -- * | tee SHA256SUMS.txt) ||
+	{ echo "ERROR: computing checksums in $DIST with ${CHECKSUM_CMD[*]} failed" >&2; exit 1; }
 
-echo
-echo "==> done"
+echo "==> done" >&2
 ls -lh "$DIST"

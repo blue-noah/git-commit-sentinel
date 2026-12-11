@@ -9,7 +9,9 @@
 # Env overrides (set them on `sh`, after the pipe: `curl ... | GIT_COMMIT_SENTINEL_VERSION=v0.0.1 sh`):
 #   GIT_COMMIT_SENTINEL_VERSION=v0.0.1        install a specific release (default: latest)
 #   GIT_COMMIT_SENTINEL_INSTALL_DIR=/some/dir install location (default: $HOME/.local/bin)
+#   GIT_COMMIT_SENTINEL_DEBUG=1               trace every command (set -x)
 set -eu
+case "${GIT_COMMIT_SENTINEL_DEBUG:-0}" in 0 | "") ;; *) set -x ;; esac
 
 REPO="blue-noah/git-commit-sentinel"
 INSTALL_DIR="${GIT_COMMIT_SENTINEL_INSTALL_DIR:-$HOME/.local/bin}"
@@ -52,11 +54,15 @@ if [ "$goos" = "darwin" ] && [ "$goarch" = "amd64" ]; then
 fi
 
 if [ -z "$VERSION" ]; then
-	VERSION="$(curl --proto '=https' --tlsv1.2 -fsSL "https://api.github.com/repos/${REPO}/releases/latest" |
-		grep -m1 '"tag_name"' | sed -E 's/.*"tag_name": *"([^"]+)".*/\1/')"
+	echo "==> looking up the latest release"
+	if ! latest="$(curl --proto '=https' --tlsv1.2 -fsSL "https://api.github.com/repos/${REPO}/releases/latest")"; then
+		echo "error: could not reach the GitHub API to find the latest release (offline, a proxy, or its rate limit); set GIT_COMMIT_SENTINEL_VERSION=vX.Y.Z to skip this step" >&2
+		exit 1
+	fi
+	VERSION="$(printf '%s\n' "$latest" | grep -m1 '"tag_name"' | sed -E 's/.*"tag_name": *"([^"]+)".*/\1/')"
 fi
 if [ -z "$VERSION" ]; then
-	echo "error: could not resolve the latest release version" >&2
+	echo "error: the GitHub API answer has no release version; set GIT_COMMIT_SENTINEL_VERSION=vX.Y.Z" >&2
 	exit 1
 fi
 
@@ -70,6 +76,7 @@ echo "==> installing git-commit-sentinel ${VERSION} (${goos}/${goarch})"
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 
+echo "==> downloading $file"
 if ! curl --proto '=https' --tlsv1.2 -fsSL -o "$tmp/$file" "$base_url/$file" ||
 	! curl --proto '=https' --tlsv1.2 -fsSL -o "$tmp/SHA256SUMS.txt" "$base_url/SHA256SUMS.txt"; then
 	echo "error: could not download $file from release $VERSION (does that release exist?)" >&2
@@ -77,18 +84,23 @@ if ! curl --proto '=https' --tlsv1.2 -fsSL -o "$tmp/$file" "$base_url/$file" ||
 fi
 
 echo "==> verifying checksum"
-(
+if ! (
 	cd "$tmp"
 	if command -v sha256sum >/dev/null 2>&1; then
 		sha256sum --ignore-missing -c SHA256SUMS.txt
 	else
 		shasum -a 256 --ignore-missing -c SHA256SUMS.txt
 	fi
-)
+); then
+	echo "error: checksum of $file does not match SHA256SUMS.txt of release $VERSION: the download is corrupt or was altered, nothing was installed" >&2
+	exit 1
+fi
 
-mkdir -p "$INSTALL_DIR"
 chmod +x "$tmp/$file"
-mv "$tmp/$file" "$INSTALL_DIR/git-commit-sentinel"
+if ! mkdir -p "$INSTALL_DIR" || ! mv "$tmp/$file" "$INSTALL_DIR/git-commit-sentinel"; then
+	echo "error: could not write $INSTALL_DIR/git-commit-sentinel (permissions?); set GIT_COMMIT_SENTINEL_INSTALL_DIR to a directory you own" >&2
+	exit 1
+fi
 echo "==> installed to $INSTALL_DIR/git-commit-sentinel"
 
 # Idempotent PATH check: do nothing if already on PATH; otherwise add it
