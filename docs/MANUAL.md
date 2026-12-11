@@ -139,6 +139,20 @@ typo, are reported as `[WARN]`: the hook ignores them.
 [WARN] commitsentinel.rules.header-lenght in ~/.gitconfig: no such rule, ignored (rules: ...)
 ```
 
+To see what the hook itself does on a commit, set `GIT_COMMIT_SENTINEL_DEBUG=1`:
+
+```sh
+GIT_COMMIT_SENTINEL_DEBUG=1 git commit -m "feat: try"
+```
+
+Lines starting with `git-commit-sentinel: debug:` go to stderr. They show
+the effective level of each rule, the types, every `commitsentinel` setting
+with the file that sets it, and each telemetry step: the sink, whether the
+http token is set (never its value), the queued event, then a delivery made
+right away, in the foreground, with its outcome and `trace_id`. Without the
+variable, the delivery runs in the background as usual. The author email is
+never shown.
+
 ## Configuration
 
 Lives in `git config`, section `commitsentinel` — no separate config file.
@@ -279,7 +293,7 @@ local` inside each of them, or afterwards delete their
 | `setup`: "too old for a global install" | git < 2.9.0 — upgrade, or use `-scope local` per repo. |
 | `setup`: "a hook already exists ... not created by git-commit-sentinel" | Another tool owns that hook. Use `-force` only if replacing it is intended. |
 | Disable a check | `git config --global commitsentinel.rules.<rule> off` |
-| `doctor`: telemetry "last delivery ... failed" | Events stay queued and go out with a later commit. Give the `trace_id` to whoever runs the receiver: it identifies the request in their logs. `HTTP 401`: the token is wrong or revoked, set a new one with `setup -telemetry-sink http`. |
+| `doctor`: telemetry "last delivery ... failed" | Events stay queued and go out with a later commit. Give the `trace_id` to whoever runs the receiver: it identifies the request in their logs. `HTTP 401`: the token is wrong, revoked or missing, set a new one with `setup -telemetry-sink http`. The hook reads the token from git config only: an exported `GIT_COMMIT_SENTINEL_TELEMETRY_TOKEN` is read by `setup`, which copies it there. `GIT_COMMIT_SENTINEL_DEBUG=1 git commit ...` shows each step and the delivery outcome. |
 | `doctor`: telemetry "queue full" | Nothing has been delivered for a long time; new events are dropped until a delivery succeeds. Check the last delivery line, fix the sink, then make a commit. |
 | `setup`/`doctor`: "`commitsentinel.telemetry.http.endpoint` must be an https:// URL" | Plain `http://` is accepted only for `localhost`. Use the collector's `https://` URL. |
 | The install one-liner fails or stops halfway (timeouts, a corporate proxy cutting off the download) | Download the script to a file, read it, then run it, instead of piping it into `sh` or `iex`. macOS/Linux: `curl --proto '=https' --tlsv1.2 -fsSL https://raw.githubusercontent.com/blue-noah/git-commit-sentinel/main/scripts/install.sh -o install.sh && chmod +x install.sh && ./install.sh`. Windows: `irm https://raw.githubusercontent.com/blue-noah/git-commit-sentinel/main/scripts/install.ps1 -OutFile install.ps1; .\install.ps1`; if PowerShell says running scripts is disabled, run `Set-ExecutionPolicy -Scope Process Bypass` first (it applies to that window only). The same works for the uninstall scripts. |
