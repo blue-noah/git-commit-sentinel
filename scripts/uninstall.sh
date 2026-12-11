@@ -10,7 +10,9 @@
 # Env overrides (set them on `sh`, after the pipe):
 #   GIT_COMMIT_SENTINEL_INSTALL_DIR=/some/dir where it was installed (default: $HOME/.local/bin)
 #   GIT_COMMIT_SENTINEL_KEEP_CONFIG=1         keep the commitsentinel.* git settings
+#   GIT_COMMIT_SENTINEL_DEBUG=1               trace every command (set -x)
 set -eu
+case "${GIT_COMMIT_SENTINEL_DEBUG:-0}" in 0 | "") ;; *) set -x ;; esac
 
 INSTALL_DIR="${GIT_COMMIT_SENTINEL_INSTALL_DIR:-$HOME/.local/bin}"
 bin="$INSTALL_DIR/git-commit-sentinel"
@@ -28,7 +30,10 @@ if [ -f "$bin" ]; then
 		EOF
 		exit 1
 	fi
-	rm -f "$bin"
+	if ! rm -f "$bin"; then
+		echo "error: could not delete $bin (permissions?); the hook and settings are already removed" >&2
+		exit 1
+	fi
 	echo "==> removed $bin"
 else
 	echo "==> no binary at $bin (already removed? set GIT_COMMIT_SENTINEL_INSTALL_DIR if you installed elsewhere)"
